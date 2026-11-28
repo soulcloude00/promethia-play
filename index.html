@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Promethia Play</title>
+<meta name="description" content="Promethia Play: learn storytelling, speaking, words, feelings, money and focus through 3D games. For ages 10–11. No ads, no accounts, works offline.">
+<meta name="theme-color" content="#1a2a4f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icon-192.png">
+<link rel="apple-touch-icon" href="assets/apple-touch.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Promethia Play">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body data-screen="home">
+<main id="app">
+  <section id="onboard" hidden></section>
+  <section id="home" hidden>
+    <div id="island" class="island"><div id="labels" class="labels"></div></div>
+    <header class="hud">
+      <button id="hud-avatar" class="hud-av" aria-label="My progress"><img src="assets/promo.webp" alt=""><b id="lvl">1</b></button>
+      <div class="hud-xp"><small id="nick"></small><div class="xpbar"><i id="xpfill"></i></div><small id="xptext"></small></div>
+      <div class="pill streak" aria-label="Streak">🔥<b id="streak">0</b><span id="freeze" class="freeze"></span></div>
+      <div class="pill sparks" aria-label="Sparks">✨<b id="sparks">0</b></div>
+    </header>
+    <div class="hud2"><div id="timer" class="timer" aria-label="Play time left today">⏳ <span>30:00</span></div><button id="nav-parent" class="pill parent" aria-label="Grown-ups area">🔐</button></div>
+    <div id="bubble" class="bubble" hidden></div>
+    <div class="spin"><button id="spinL" class="iconbtn" aria-label="Spin left">⟲</button><button id="spinR" class="iconbtn" aria-label="Spin right">⟳</button></div>
+    <nav class="nav">
+      <button id="nav-home" class="on"><span>🏝️</span>Island</button>
+      <button id="nav-quests"><span>📜</span>Quests<i id="questdot" class="dot" hidden></i></button>
+      <button id="nav-shop"><span>🎒</span>Wardrobe</button>
+      <button id="nav-me"><span>🏆</span>Me</button>
+    </nav>
+  </section>
+  <section id="game" hidden></section>
+  <section id="parent" hidden></section>
+  <section id="lock" hidden></section>
+</main>
+<div id="winddown" class="winddown" hidden role="status">⏳ <b>5 minutes left!</b> Let's finish strong 💪</div>
+<div id="modals"></div>
+<div id="toasts" aria-live="polite"></div>
+<canvas id="confetti" aria-hidden="true"></canvas>
+<noscript>Promethia Play needs JavaScript turned on.</noscript>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
