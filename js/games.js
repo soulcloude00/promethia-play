@@ -74,7 +74,7 @@ function voiceGym(c) {
     panel.append(h('button', { class: 'btn ghost small', onclick: () => win(1) }, 'Skip this one'));
     if (ch.id === 'steady') api?.setBand(0.25, 0.65);
     let last = performance.now();
-    const loop = () => { raf = requestAnimationFrame(loop); const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000); last = now; if (done) return; elapsed += dt; const L = level(); api?.setLevel(L);
+    const loop = () => { raf = requestAnimationFrame(loop); const now = performance.now(), dt = Math.min(0.3, (now - last) / 1000); last = now; if (done) return; elapsed += dt; const L = level(); api?.setLevel(L);
       if (ch.id === 'lion') { if (L > 0.6) prog += dt / 1.2; status.textContent = L > 0.6 ? '🦁 ROAR! Keep going!' : L > 0.15 ? 'Louder! From the belly!' : status.textContent; }
       if (ch.id === 'steady') { if (L >= 0.25 && L <= 0.65) { prog += dt / 4; status.textContent = '🎈 Perfect, steady!'; } else if (L > 0.65) { prog = Math.max(0, prog - dt * 0.3); status.textContent = 'Whoa, too loud! Bring it down.'; api?.pop(); } else if (L > 0.08) status.textContent = 'A little louder...'; }
       if (ch.id === 'pause') { const sp = L > 0.15; if (phase === 0) { speechT = sp ? speechT + dt : speechT; if (speechT > 0.6 && !sp) { silentT += dt; if (silentT > 0.25) { phase = 1; silentT = 0; } } else if (sp) silentT = 0; }

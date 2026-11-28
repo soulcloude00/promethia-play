@@ -10,7 +10,7 @@ def check(name, cond, extra=""):
 ARGS = ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required"]
 
 def new_page(br, vp, perms=True):
-    ctx = br.new_context(viewport=vp, is_mobile=True, has_touch=True, device_scale_factor=2, permissions=["microphone"] if perms else [])
+    ctx = br.new_context(viewport=vp, is_mobile=True, has_touch=True, device_scale_factor=int(__import__("os").environ.get("DSF","2")), permissions=["microphone"] if perms else [])
     pg = ctx.new_page(); errs = []; ext = []
     pg.on("pageerror", lambda e: errs.append("PE " + str(e)))
     pg.on("console", lambda m: m.type == "error" and errs.append("CE " + m.text))
