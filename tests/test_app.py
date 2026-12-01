@@ -17,14 +17,37 @@ def new_page(br, vp, perms=True):
     pg.on("request", lambda r: (not r.url.startswith(BASE.split('?')[0].rsplit('/', 1)[0]) and not r.url.startswith("data:") and not r.url.startswith("blob:")) and ext.append(r.url))
     return ctx, pg, errs, ext
 
+PW = {"cur": "play4kids"}
 def gate(pg):
-    pg.wait_for_selector("#gateq"); ans = pg.get_attribute("#gateq", "data-ans"); pg.fill("#gatein", ans); pg.click("#gatego"); pg.wait_for_timeout(300)
+    pg.wait_for_selector(".gate[data-mode]"); mode = pg.get_attribute(".gate[data-mode]", "data-mode")
+    if mode == "set": pg.fill("#gatepw", PW["cur"]); pg.fill("#gatepw2", PW["cur"])
+    else: pg.fill("#gatein", PW["cur"])
+    pg.click("#gatego"); pg.wait_for_timeout(500)
 
-def onboard(pg, shots=None):
+def onboard(pg, shots=None, gate_checks=False, skip_limit=False):
     pg.goto(URL); pg.wait_for_selector("#ob-next"); pg.wait_for_timeout(1200)
     if shots: pg.screenshot(path=shots + "-onboard.png")
     pg.click("#ob-next"); pg.wait_for_timeout(300); pg.click("#ob-next"); pg.wait_for_timeout(300)
-    pg.click("[data-limit='30']"); gate(pg)
+    if skip_limit:
+        pg.click("#ob-done"); pg.wait_for_timeout(500)
+        check("Start playing without a password opens set-password first", pg.locator(".gate[data-mode='set']").count() == 1 and pg.locator("#home:not([hidden])").count() == 0)
+        pg.locator(".modal button", has_text="Cancel").click(); pg.wait_for_timeout(300)
+        check("cancelling set-password keeps kid on the grown-up step", pg.locator("#onboard:not([hidden])").count() == 1 and not pg.evaluate("__pp.S().onboarded"))
+        pg.click("#ob-done"); gate(pg)
+        pg.wait_for_selector(".zlabel"); pg.wait_for_timeout(1500); return
+    pg.click("[data-limit='30']")
+    if gate_checks:
+        pg.wait_for_selector(".gate[data-mode='set']"); pg.wait_for_timeout(400); pg.screenshot(path="shots/gate-set.png")
+        pg.fill("#gatepw", "ab"); pg.fill("#gatepw2", "ab"); pg.click("#gatego"); pg.wait_for_timeout(300)
+        check("set password: too short rejected", "at least 4" in pg.inner_text("#gatemsg") and not pg.evaluate("__pp.S().settings.pw"))
+        pg.fill("#gatepw", "play4kids"); pg.fill("#gatepw2", "play4kidz"); pg.press("#gatepw2", "Enter"); pg.wait_for_timeout(300)
+        check("set password: mismatch rejected", "match" in pg.inner_text("#gatemsg") and not pg.evaluate("__pp.S().settings.pw"))
+        pg.screenshot(path="shots/gate-set-error.png")
+    gate(pg)
+    if gate_checks:
+        raw = pg.evaluate("localStorage.getItem('promethia_play_v1')")
+        check("set password: stored as SHA-256 hash only (no plaintext)", '"pw":"sha256:' in raw and "play4kids" not in raw)
+        check("set password: then runs the action (limit 30)", pg.evaluate("__pp.S().settings.limit") == 30)
     pg.click("#ob-done"); pg.wait_for_selector(".zlabel"); pg.wait_for_timeout(1500)
 
 def dismiss_levelups(pg):
@@ -57,7 +80,7 @@ with sync_playwright() as p:
     br = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=ARGS)
     # ================= 390 x 844 full run =================
     ctx, pg, errs, ext = new_page(br, {"width": 390, "height": 844})
-    onboard(pg, "shots/390")
+    onboard(pg, "shots/390", gate_checks=True)
     check("onboarding completes and island shows", pg.locator("#home:not([hidden])").count() == 1)
     check("island has 6 zone labels", pg.locator(".zlabel").count() == 6)
     check("3D canvas mounted on island", pg.locator("#island canvas.stage-canvas").count() == 1)
@@ -175,11 +198,20 @@ with sync_playwright() as p:
     pg.mouse.click(195, 30); pg.wait_for_timeout(300)
 
     # parent gate: wrong then right
-    pg.click("#nav-parent"); pg.wait_for_selector("#gateq"); pg.fill("#gatein", "1"); pg.click("#gatego"); pg.wait_for_timeout(200)
-    check("parent gate rejects wrong answer", pg.inner_text("#gatemsg") != "" and pg.locator("#parent:not([hidden])").count() == 0)
-    ans = pg.get_attribute("#gateq", "data-ans"); pg.fill("#gatein", ans); pg.click("#gatego"); pg.wait_for_selector("#parent:not([hidden])"); pg.wait_for_timeout(400)
+    pg.click("#nav-parent"); pg.wait_for_selector(".gate[data-mode='unlock']"); pg.wait_for_timeout(300); pg.screenshot(path="shots/gate-unlock.png")
+    pg.fill("#gatein", "wrong1"); pg.click("#gatego"); pg.wait_for_timeout(400)
+    check("parent gate rejects wrong password", pg.inner_text("#gatemsg") == "Not quite. Try again." and pg.locator("#parent:not([hidden])").count() == 0)
+    pg.fill("#gatein", PW["cur"]); pg.press("#gatein", "Enter"); pg.wait_for_selector("#parent:not([hidden])"); pg.wait_for_timeout(400)
+    check("parent gate unlocks with right password", True)
     check("parent dashboard shows skills + week", pg.locator(".wbar").count() == 7 and pg.locator("#parent .skill").count() == 6)
     pg.screenshot(path="shots/390-parent.png", full_page=True)
+    pg.click("#changepw"); pg.wait_for_selector(".gate[data-mode='change']")
+    pg.fill("#pwcur", "nope"); pg.fill("#pwnew", "newpass9"); pg.fill("#pwnew2", "newpass9"); pg.click("#pwsave"); pg.wait_for_timeout(400)
+    check("change password: wrong current rejected", "not right" in pg.inner_text("#pwmsg"))
+    pg.fill("#pwcur", PW["cur"]); pg.fill("#pwnew", "newpass9"); pg.fill("#pwnew2", "newpass8"); pg.click("#pwsave"); pg.wait_for_timeout(400)
+    check("change password: mismatch rejected", "match" in pg.inner_text("#pwmsg"))
+    pg.fill("#pwcur", PW["cur"]); pg.fill("#pwnew", "newpass9"); pg.fill("#pwnew2", "newpass9"); pg.click("#pwsave"); pg.wait_for_timeout(500)
+    check("change password: saved", pg.locator(".gate[data-mode='change']").count() == 0); PW["cur"] = "newpass9"
     pg.select_option("#limitsel", "45"); pg.wait_for_timeout(200)
     check("parent can change daily limit", pg.evaluate("__pp.S().settings.limit") == 45)
     pg.select_option("#limitsel", "30"); pg.click("#pclose"); pg.wait_for_selector("#home:not([hidden])")
@@ -194,7 +226,9 @@ with sync_playwright() as p:
     pg.wait_for_timeout(800); pg.screenshot(path="shots/390-lock.png")
     pg.reload(); pg.wait_for_timeout(2000)
     check("lock persists after reload", pg.locator("#lock:not([hidden])").count() == 1)
-    pg.click("#addtime"); gate(pg); pg.click("[data-min='10']"); pg.wait_for_timeout(1000)
+    pg.click("#addtime"); pg.wait_for_selector(".gate[data-mode='unlock']"); pg.fill("#gatein", "play4kids"); pg.click("#gatego"); pg.wait_for_timeout(400)
+    check("old password no longer works after change", pg.locator("[data-min='10']").count() == 0)
+    gate(pg); pg.click("[data-min='10']"); pg.wait_for_timeout(1000)
     check("grown-up can extend time (+10) and kid returns to island", pg.locator("#home:not([hidden])").count() == 1 and pg.evaluate("__pp.remaining()") > 500)
     # lock during a game: grace then lock after game
     open_zone(pg, "words", "Play"); pg.wait_for_timeout(300)
@@ -209,7 +243,7 @@ with sync_playwright() as p:
 
     # ================= 360 x 740 =================
     ctx, pg, errs, ext = new_page(br, {"width": 360, "height": 740})
-    onboard(pg, "shots/360")
+    PW["cur"] = "play4kids"; onboard(pg, "shots/360", skip_limit=True)
     pg.screenshot(path="shots/360-home.png")
     check("360: no horizontal overflow on island", pg.evaluate("document.documentElement.scrollWidth <= innerWidth"))
     for z in ["words", "feelings"]:

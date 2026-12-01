@@ -186,3 +186,4 @@ details summary{cursor:pointer;padding:8px 0;font-weight:800}
 .offline-idea{background:#ecfdf5;border:3px solid var(--green);border-radius:16px;padding:10px;text-align:left}
 @media (min-width:700px){#game,#onboard,#lock{max-width:520px;margin:0 auto;border-left:4px solid var(--navy);border-right:4px solid var(--navy)}}
 @media (prefers-reduced-motion:reduce){.bounce,.timer.low{animation:none}}
+.gate-pw{display:block;width:100%;max-width:280px;margin:8px auto;font-size:22px}

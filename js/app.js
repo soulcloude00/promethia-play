@@ -226,18 +226,36 @@ function openMe() { sfx('tap'); const L = levelOf(S.xp);
       return h('div', { class: 'skill' }, h('span', {}, z.emoji), h('div', {}, h('b', {}, z.skill), h('div', { class: 'bar' }, h('i', { style: `width:${pct}%;background:${z.color}` }))), h('small', {}, '★'.repeat(zs.stars) + '☆'.repeat(3 - zs.stars))); })),
     h('h3', { class: 'sect' }, 'Badges'), h('div', { class: 'badges' }, BADGES.map(b => h('div', { class: 'badge' + (S.badges.includes(b.id) ? ' on' : '') }, h('span', {}, S.badges.includes(b.id) ? b.e : '🔒'), h('small', {}, b.n))))), { cls: 'sheet' }); }
 
-// ---------- parent gate ----------
+// ---------- parent gate (grown-up password) ----------
 let gateFails = 0, gateLockUntil = 0;
+async function hashPw(pw, salt) { const txt = `promethia-play:${salt}:${pw}`;
+  try { if (crypto?.subtle) { const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt)); return 'sha256:' + [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join(''); } } catch {}
+  let a = 2166136261, b = 5381; for (const ch of txt) { const c = ch.codePointAt(0); a = Math.imul(a ^ c, 16777619) >>> 0; b = (Math.imul(b, 33) + c) >>> 0; } return 'fnv:' + a.toString(16) + b.toString(16); }
+const newSalt = () => { try { return [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join(''); } catch { return String(Math.random()).slice(2); } };
+async function checkPw(pw) { const st = S.settings; if (!st.pw) return false; return (await hashPw(pw, st.pwSalt || '')) === st.pw; }
+async function storePw(pw) { const salt = newSalt(); S.settings.pwSalt = salt; S.settings.pw = await hashPw(pw, salt); save(); }
+const pwField = (id, label) => h('input', { class: 'gate-in gate-pw', id, type: 'password', inputmode: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': label, placeholder: label });
+function validNew(p1, p2, msg) { if (p1.length < 4) { msg.textContent = 'Use at least 4 characters.'; return false; } if (p1 !== p2) { msg.textContent = 'The two passwords don\'t match.'; return false; } return true; }
 export function parentGate(onPass, reason = 'Grown-ups only') { if (Date.now() < gateLockUntil) { toast('Please wait a moment and try again.'); return; }
-  const a = 6 + Math.floor(Math.random() * 7), b = 11 + Math.floor(Math.random() * 8), c = 3 + Math.floor(Math.random() * 7); const ans = a * b - c;
-  const words = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen'];
-  const input = h('input', { class: 'gate-in', inputmode: 'numeric', pattern: '[0-9]*', 'aria-label': 'Answer', autocomplete: 'off', id: 'gatein' });
-  const msg = h('p', { class: 'muted small', id: 'gatemsg' }, '');
-  const submit = () => { if (Number(input.value) === ans) { gateFails = 0; close(); onPass(); } else { gateFails++; msg.textContent = 'Not quite. Try again.'; input.value = ''; if (gateFails >= 3) { gateLockUntil = Date.now() + 30000; gateFails = 0; close(); toast('Locked for 30 seconds.'); } } };
-  const close = modal(h('div', { class: 'center gate' }, h('div', { class: 'big-emoji' }, '🔐'), h('h3', {}, reason), h('p', {}, 'Ask a grown-up to answer:'),
-    h('p', { class: 'gate-q', id: 'gateq', 'data-ans': TEST ? String(ans) : null }, `${words[a]} × ${words[b]} − ${words[c]} = ?`), input, msg,
-    h('div', { class: 'row' }, h('button', { class: 'btn ghost', onclick: () => close() }, 'Cancel'), h('button', { class: 'btn primary', id: 'gatego', onclick: submit }, 'Enter'))));
+  const msg = h('p', { class: 'muted small', id: 'gatemsg' }, ''); let busy = false;
+  if (!S.settings.pw) { // first time: set a password
+    const p1 = pwField('gatepw', 'New password'), p2 = pwField('gatepw2', 'Type it again');
+    const submit = async () => { if (busy) return; msg.textContent = ''; if (!validNew(p1.value, p2.value, msg)) return; busy = true; await storePw(p1.value); busy = false; close(); toast('🔑 Grown-up password set'); onPass(); };
+    const close = modal(h('div', { class: 'center gate', 'data-mode': 'set' }, h('div', { class: 'big-emoji' }, '🔐'), h('h3', {}, 'Grown-ups only'), h('p', {}, 'Set a password. You\'ll use it to change settings and add play time.'),
+      p1, p2, msg, h('div', { class: 'row' }, h('button', { class: 'btn ghost', onclick: () => close() }, 'Cancel'), h('button', { class: 'btn primary', id: 'gatego', onclick: submit }, 'Set password'))));
+    [p1, p2].forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') submit(); })); setTimeout(() => p1.focus(), 100); return; }
+  const input = pwField('gatein', 'Password');
+  const submit = async () => { if (busy) return; busy = true; const ok = await checkPw(input.value); busy = false;
+    if (ok) { gateFails = 0; close(); onPass(); } else { gateFails++; msg.textContent = 'Not quite. Try again.'; input.value = ''; if (gateFails >= 3) { gateLockUntil = Date.now() + 30000; gateFails = 0; close(); toast('Locked for 30 seconds.'); } } };
+  const close = modal(h('div', { class: 'center gate', 'data-mode': 'unlock' }, h('div', { class: 'big-emoji' }, '🔐'), h('h3', {}, reason), h('p', {}, 'Ask a grown-up to unlock'),
+    input, msg, h('div', { class: 'row' }, h('button', { class: 'btn ghost', onclick: () => close() }, 'Cancel'), h('button', { class: 'btn primary', id: 'gatego', onclick: submit }, 'Unlock'))));
   input.addEventListener('keydown', e => { if (e.key === 'Enter') submit(); }); setTimeout(() => input.focus(), 100); }
+function changePassword() { const cur = pwField('pwcur', 'Current password'), p1 = pwField('pwnew', 'New password'), p2 = pwField('pwnew2', 'Type new again'); const msg = h('p', { class: 'muted small', id: 'pwmsg' }, ''); let busy = false;
+  const submit = async () => { if (busy) return; msg.textContent = ''; busy = true; const ok = await checkPw(cur.value); busy = false;
+    if (!ok) { msg.textContent = 'Current password is not right.'; cur.value = ''; return; } if (!validNew(p1.value, p2.value, msg)) return; busy = true; await storePw(p1.value); busy = false; close(); toast('🔑 Password changed'); };
+  const close = modal(h('div', { class: 'center gate', 'data-mode': 'change' }, h('div', { class: 'big-emoji' }, '🔑'), h('h3', {}, 'Change password'), cur, p1, p2, msg,
+    h('div', { class: 'row' }, h('button', { class: 'btn ghost', onclick: () => close() }, 'Cancel'), h('button', { class: 'btn primary', id: 'pwsave', onclick: submit }, 'Save'))));
+  [cur, p1, p2].forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') submit(); })); setTimeout(() => cur.focus(), 100); }
 
 // ---------- lock screen ----------
 function lock(why) { if (locked && cur === 'lock') return; locked = true; stopSay(); gameCleanup?.(); gameCleanup = null; graceUntil = 0; save(); $('#winddown').hidden = true; $('#modals').innerHTML = ''; show('lock'); const root = $('#lock'); root.innerHTML = '';
@@ -270,7 +288,7 @@ function renderParent() { const root = $('#parent'); root.innerHTML = ''; const 
       h('label', { class: 'field' }, 'Daily play time', sel('limitsel', S.settings.limit, [[10, '10 min'], [15, '15 min'], [20, '20 min'], [30, '30 min (recommended)'], [45, '45 min'], [60, '60 min']], v => { S.settings.limit = Number(v); save(); renderParent(); })),
       h('label', { class: 'field' }, 'Bedtime lock', sel('bedsel', S.settings.bedtime, [['', 'Off'], ['20:00', 'After 8:00 pm'], ['20:30', 'After 8:30 pm'], ['21:00', 'After 9:00 pm'], ['21:30', 'After 9:30 pm'], ['22:00', 'After 10:00 pm']], v => { S.settings.bedtime = v; save(); })),
       tog('narrtog', 'narr', 'Promo voice narration'), tog('soundtog', 'sound', 'Sound effects'), tog('motiontog', 'motion', 'Confetti & big animations'),
-      h('button', { class: 'btn ghost small', onclick: () => { if (S.extra.date !== dayKey()) S.extra = { date: dayKey(), min: 0 }; S.extra.min += 10; save(); toast('+10 min for today'); renderParent(); } }, '+10 min today only')),
+      h('button', { class: 'btn ghost small', onclick: () => { if (S.extra.date !== dayKey()) S.extra = { date: dayKey(), min: 0 }; S.extra.min += 10; save(); toast('+10 min for today'); renderParent(); } }, '+10 min today only'), h('button', { class: 'btn ghost small', id: 'changepw', onclick: changePassword }, '🔑 Change password')),
     h('div', { class: 'pcard' }, h('h3', {}, '📲 Install on this phone'), h('p', { class: 'small' }, 'Android (Chrome): menu ⋮ → "Add to Home screen" or "Install app". iPhone (Safari): Share → "Add to Home Screen". Works offline after the first load.'),
       installBtn()),
     h('div', { class: 'pcard' }, h('h3', {}, '🔒 Privacy & safety'), h('ul', { class: 'small' }, h('li', {}, 'No accounts, no names, no email. Your child gets a fun nickname.'), h('li', {}, 'All progress stays on this device (local storage). Nothing is sent anywhere.'), h('li', {}, 'The microphone meter only measures loudness live. Nothing is recorded or uploaded.'), h('li', {}, 'No ads, no chat, no trackers, no in-app purchases.'), h('li', {}, 'Promo gives hints as questions, never just the answer, so kids learn how to think.')),
@@ -288,7 +306,7 @@ function onboard() { show('onboard'); const root = $('#onboard'); let step = 0; 
       h('h2', {}, 'Your secret hero name'), h('div', { class: 'nick' }, h('b', { id: 'ob-nick' }, S.nick), h('button', { class: 'iconbtn', 'aria-label': 'New name', onclick: () => { S.nick = rand(NICK_A) + ' ' + rand(NICK_B); sfx('tap'); render(); } }, '🔀')),
       h('p', { class: 'muted small' }, 'No real names needed!'), h('button', { class: 'btn primary big', id: 'ob-next', onclick: () => { step++; render(); } }, 'Next ➜')); }
     else { card.append(h('h2', {}, '👨‍👩‍👧 Grown-up step'), h('p', {}, 'Choose today\'s play time. Promo will gently stop when it\'s up.'), h('div', { class: 'row wrap' }, [15, 30, 45, 60].map(m => h('button', { class: 'btn ' + (S.settings.limit === m ? 'primary' : 'ghost'), 'data-limit': m, onclick: () => parentGate(() => { S.settings.limit = m; save(); render(); toast(`Daily time: ${m} min`); }) }, `${m} min`))),
-      h('p', { class: 'muted small' }, 'Default is 30 minutes. You can change it later in the 🔐 Grown-ups area.'), h('button', { class: 'btn primary big', id: 'ob-done', onclick: () => { S.onboarded = true; save(); sfx('win'); confetti(); goHome(); setTimeout(() => bubble('Tap a glowing place to start!'), 600); } }, 'Start playing! 🎉')); } };
+      h('p', { class: 'muted small' }, 'Default is 30 minutes. You can change it later in the 🔐 Grown-ups area.'), h('button', { class: 'btn primary big', id: 'ob-done', onclick: () => { const go = () => { S.onboarded = true; save(); sfx('win'); confetti(); goHome(); setTimeout(() => bubble('Tap a glowing place to start!'), 600); }; if (S.settings.pw) go(); else parentGate(go); } }, 'Start playing! 🎉')); } };
   render(); }
 
 // ---------- boot ----------
@@ -298,7 +316,7 @@ function boot() { stage = new Stage(); ensureQuests();
   $('#hud-avatar').onclick = openMe;
   setInterval(tick, 1000); refreshHUD(); refreshTimer();
   if (!S.onboarded) onboard(); else if (remaining() <= 0 || inBedtime()) lock(inBedtime() ? 'bed' : 'time'); else goHome();
-  if ('serviceWorker' in navigator && !TEST) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && !TEST) { const had = !!navigator.serviceWorker.controller; let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !reloaded) { reloaded = true; save(); location.reload(); } }); navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {}); }
   document.addEventListener('visibilitychange', () => { if (document.hidden) { save(); stopSay(); } });
   if (TEST) window.__pp = { S: () => S, addSec: n => { today().sec += n; save(); }, lock, goHome, openZone, startGame: id => startGame(zoneById(id)), startLesson: id => startLesson(zoneById(id)), startPractice: id => startPractice(zoneById(id)), remaining, setStreak: (c, last) => { S.streak.count = c; S.streak.last = last; save(); } };
 }
