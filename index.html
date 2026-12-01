@@ -19,6 +19,7 @@
 <body data-screen="home">
 <main id="app">
   <section id="onboard" hidden></section>
+  <section id="profile" class="profile" hidden></section>
   <section id="home" hidden>
     <div id="island" class="island"><div id="labels" class="labels"></div></div>
     <header class="hud">
@@ -29,7 +30,8 @@
     </header>
     <div class="hud2"><div id="timer" class="timer" aria-label="Play time left today">⏳ <span>30:00</span></div><button id="nav-parent" class="pill parent" aria-label="Grown-ups area">🔐</button></div>
     <div id="bubble" class="bubble" hidden></div>
-    <div class="spin"><button id="spinL" class="iconbtn" aria-label="Spin left">⟲</button><button id="spinR" class="iconbtn" aria-label="Spin right">⟳</button></div>
+    <div id="dpad" class="dpad" role="group" aria-label="Walk: drag or hold"><i class="dk"></i><span class="da u">▲</span><span class="da d">▼</span><span class="da l">◀</span><span class="da r">▶</span></div>
+    <button id="enterbtn" class="enterbtn" hidden></button>
     <nav class="nav">
       <button id="nav-home" class="on"><span>🏝️</span>Island</button>
       <button id="nav-quests"><span>📜</span>Quests<i id="questdot" class="dot" hidden></i></button>

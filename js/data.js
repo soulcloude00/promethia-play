@@ -205,3 +205,19 @@ export const NARRATION = {
   breath: 'Breathe in... and breathe out. Nice and slow.',
 };
 for (const z of ZONES) for (const s of z.lesson) NARRATION[s.k] = s.t + '. ' + s.l;
+
+// ---------- Blocky avatar options (no real photos, no names) ----------
+export const KID_OPTS = {
+  skin: ['#f6d2b5', '#e9b48f', '#d39a6a', '#b77a4b', '#8d5a36', '#5e3a22'],
+  hairStyle: [['short', 'Short'], ['long', 'Long'], ['spiky', 'Spiky'], ['puff', 'Curly'], ['pony', 'Ponytail'], ['bun', 'Bun']],
+  hairColor: ['#1b1210', '#4a2c1a', '#8a5a2b', '#d9a441', '#b5462f', '#6d4bd8'],
+  shirt: ['#f26b21', '#2f80ed', '#18a34a', '#ec4899', '#8a5cf6', '#ffd23f', '#14b8a6', '#1a2a4f'],
+  pants: ['#1a2a4f', '#334155', '#6b4f2a', '#0e7490', '#7c2d12', '#4b5563'],
+  extra: [['none', 'None'], ['glasses', 'Specs'], ['cap', 'Cap'], ['phones', 'Headphones'], ['bow', 'Bow']],
+};
+export const DEFAULT_KID = { skin: '#d39a6a', hairStyle: 'short', hairColor: '#1b1210', shirt: '#f26b21', pants: '#1a2a4f', extra: 'none' };
+export const ZONE_TEASE = {
+  story: 'Story Stage! Want to glue 3 magic cards into a story?', voice: 'Voice Tower! How loud can your lion voice go?',
+  words: 'Word Woods! Can you find the strongest word?', feelings: 'Feelings Garden! Can you read the clues on a face?',
+  market: 'Market Street! Could you plan a picnic with ₹100?', focus: 'Focus Lake! Can you tap only the right lanterns?',
+};

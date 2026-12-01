@@ -1,6 +1,7 @@
 // Promethia Play: core app (state, island, HUD, timer, rewards, parent area)
-import { ZONES, SHOP, QUEST_POOL, NICK_A, NICK_B, LEVEL_NAMES, NARRATION, DRILLS } from './data.js';
+import { ZONES, SHOP, QUEST_POOL, NICK_A, NICK_B, LEVEL_NAMES, NARRATION, DRILLS, KID_OPTS, DEFAULT_KID, ZONE_TEASE } from './data.js';
 import { Stage } from './stage3d.js';
+import { kidPortrait } from './voxel.js';
 import { GAMES } from './games.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -20,10 +21,10 @@ const zoneById = id => ZONES.find(z => z.id === id);
 function fresh() { return { v: 1, onboarded: false, nick: rand(NICK_A) + ' ' + rand(NICK_B), avatar: { color: '#ff7a1a' }, owned: [], xp: 0, sparks: 20,
   zones: Object.fromEntries(ZONES.map(z => [z.id, { stars: 0, plays: 0, lessons: 0, practice: 0, missions: [0, 0, 0] }])),
   streak: { count: 0, last: '', freezes: 1, best: 0 }, days: {}, quests: { date: '', ids: [], claimed: [], chest: false }, badges: [],
-  settings: { limit: 30, sound: true, narr: true, bedtime: '', motion: true }, extra: { date: '', min: 0 }, gems: 0, shields: 0 }; }
+  settings: { limit: 30, sound: true, narr: true, bedtime: '', motion: true }, extra: { date: '', min: 0 }, gems: 0, shields: 0, kid: { ...DEFAULT_KID }, stories: [] }; }
 let S;
 try { S = JSON.parse(localStorage.getItem(KEY)) || fresh(); } catch { S = fresh(); }
-S = Object.assign(fresh(), S); S.settings = Object.assign(fresh().settings, S.settings);
+S = Object.assign(fresh(), S); S.settings = Object.assign(fresh().settings, S.settings); S.kid = Object.assign({ ...DEFAULT_KID }, S.kid || {}); if (!Array.isArray(S.stories)) S.stories = [];
 for (const z of ZONES) S.zones[z.id] = Object.assign({ stars: 0, plays: 0, lessons: 0, practice: 0, missions: [0, 0, 0] }, S.zones[z.id] || {});
 export const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} };
 export const state = () => S;
@@ -48,9 +49,9 @@ export function stopSay() { try { audioEl?.pause(); speechSynthesis?.cancel(); }
 
 // ---------- toast / confetti ----------
 export function toast(msg, ms = 2200) { const t = h('div', { class: 'toast', role: 'status' }, msg); $('#toasts').append(t); setTimeout(() => t.classList.add('out'), ms); setTimeout(() => t.remove(), ms + 400); }
-export function confetti(n = 90) { if (!S.settings.motion) return; const c = $('#confetti'); const x = c.getContext('2d'); c.width = innerWidth; c.height = innerHeight;
+export function confetti(n = 90) { if (!S.settings.motion) return; const c = $('#confetti'); const x = c.getContext('2d'); c.width = innerWidth; c.height = innerHeight; c.dataset.on = '1'; const t0 = performance.now();
   const cols = ['#f26b21', '#ffd23f', '#18a34a', '#4fc3ff', '#ff4f8b', '#8a5cf6']; const ps = Array.from({ length: n }, () => ({ x: Math.random() * c.width, y: -20 - Math.random() * c.height * 0.4, vx: (Math.random() - 0.5) * 3, vy: 2 + Math.random() * 4, r: 4 + Math.random() * 6, c: rand(cols), a: Math.random() * 6, va: (Math.random() - 0.5) * 0.3 }));
-  let f = 0; const step = () => { x.clearRect(0, 0, c.width, c.height); ps.forEach(p => { p.x += p.vx; p.y += p.vy; p.vy += 0.05; p.a += p.va; x.save(); x.translate(p.x, p.y); x.rotate(p.a); x.fillStyle = p.c; x.fillRect(-p.r / 2, -p.r / 4, p.r, p.r / 2); x.restore(); }); if (++f < 150) requestAnimationFrame(step); else x.clearRect(0, 0, c.width, c.height); }; step(); }
+  let f = 0; const step = () => { x.clearRect(0, 0, c.width, c.height); ps.forEach(p => { p.x += p.vx; p.y += p.vy; p.vy += 0.05; p.a += p.va; x.save(); x.translate(p.x, p.y); x.rotate(p.a); x.fillStyle = p.c; x.fillRect(-p.r / 2, -p.r / 4, p.r, p.r / 2); x.restore(); }); if (++f < 150 && performance.now() - t0 < 2600) requestAnimationFrame(step); else { x.clearRect(0, 0, c.width, c.height); delete c.dataset.on; } }; step(); }
 
 // ---------- modal ----------
 export function modal(content, { cls = '', onClose, dismiss = true } = {}) { const bg = h('div', { class: 'modal-bg ' + cls }); const box = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true' }, content);
@@ -110,25 +111,47 @@ function refreshTimer() { const r = remaining(); const pct = r / Math.max(1, lim
 
 // ---------- screens ----------
 let cur = 'home'; let stage; let islandApi = null; let gameCleanup = null;
-const screens = ['onboard', 'home', 'game', 'parent', 'lock'];
+const screens = ['onboard', 'home', 'game', 'parent', 'lock', 'profile'];
 function show(id) { cur = id; for (const s of screens) $('#' + s).hidden = s !== id; document.body.dataset.screen = id; }
 export const current = () => cur;
 
 function refreshHUD() { const L = levelOf(S.xp); $('#lvl').textContent = L.l; $('#xpfill').style.width = (L.cur / L.need * 100) + '%'; $('#xptext').textContent = `${L.cur}/${L.need} XP`;
   $('#streak').textContent = S.streak.count; $('#sparks').textContent = S.sparks; $('#freeze').hidden = !S.streak.freezes; $('#freeze').textContent = '🧊' + S.streak.freezes;
   ensureQuests(); const done = S.quests.ids.filter(id => { const q = QUEST_POOL.find(x => x.id === id); return questProgress(q) >= q.n && !S.quests.claimed.includes(id); }).length;
-  const dot = $('#questdot'); dot.hidden = !done; dot.textContent = done; $('#nick').textContent = S.nick; }
+  const dot = $('#questdot'); dot.hidden = !done; dot.textContent = done; $('#nick').textContent = S.nick; const img = $('#hud-avatar img'); const src = kidPortrait(S.kid, 64); if (img.dataset.k !== src.length + S.kid.skin + S.kid.hairStyle + S.kid.hairColor + S.kid.extra) { img.src = src; img.dataset.k = src.length + S.kid.skin + S.kid.hairStyle + S.kid.hairColor + S.kid.extra; } }
 
 function goHome() { stopSay(); gameCleanup?.(); gameCleanup = null; if (maybeLockAfterGame()) return; show('home'); mountIsland(); refreshHUD(); }
-function mountIsland() { const wrap = $('#island'); const labels = $('#labels');
-  islandApi = stage.mount(wrap, 'island', { zones: ZONES, avatar: S.avatar, onPick: id => id === 'promo' ? promoTap() : openZone(id), onFrame: placeLabels });
-  labels.innerHTML = ''; for (const z of ZONES) { const st = S.zones[z.id].stars;
-    labels.append(h('button', { class: 'zlabel', 'data-zone': z.id, style: `--c:${z.color}`, onclick: () => openZone(z.id), 'aria-label': z.name }, h('span', { class: 'ze' }, z.emoji), h('span', { class: 'zn' }, z.name), h('span', { class: 'zs' }, '★'.repeat(st) + '☆'.repeat(3 - st)))); }
+let zonePending = null, keys = new Set(), padVec = { x: 0, z: 0 };
+function mountIsland() { const wrap = $('#island'); const labels = $('#labels'); zonePending = null;
+  islandApi = stage.mount(wrap, 'island', { zones: ZONES, avatar: S.avatar, kid: S.kid, motion: S.settings.motion, onPromoTap: promoTap, onFrame: placeLabels,
+    onZone: id => enterZone(id), onNear: id => { const b = $('#enterbtn'); if (!id) { b.hidden = true; return; } const z = zoneById(id); b.hidden = false; b.dataset.zone = id; b.style.setProperty('--c', z.color); b.innerHTML = ''; b.append(h('span', {}, z.emoji), ` Enter ${z.name}`);
+      if (!zonePending) { bubble(ZONE_TEASE[id] || 'Shall we go in?'); sfx('tap'); } } });
+  labels.innerHTML = ''; $('#enterbtn').hidden = true; for (const z of ZONES) { const st = S.zones[z.id].stars;
+    labels.append(h('button', { class: 'zlabel', 'data-zone': z.id, style: `--c:${z.color}`, onclick: () => walkToZone(z.id), 'aria-label': z.name }, h('span', { class: 'ze' }, z.emoji), h('span', { class: 'zn' }, z.name), h('span', { class: 'zs' }, '★'.repeat(st) + '☆'.repeat(3 - st)))); }
   if (!islandApi) { labels.classList.add('grid'); } }
-function placeLabels() { if (!islandApi) return; const ls = islandApi.labels(); for (const l of ls) { const el = $(`.zlabel[data-zone="${l.id}"]`); if (el) { const w = innerWidth, x = Math.max(46, Math.min(w - 46, l.x)), y = Math.max(150, l.y); el.style.transform = `translate(${x}px, ${y}px) translate(-50%,-100%)`; } } }
-const PROMO_LINES = ['Tap a place to learn something new!', 'Mistakes are how brains grow. Try anything!', 'Did you know? Practising out loud makes you braver.', 'I love a good story. Got one for me?', 'Drag the island to spin it around!'];
-function promoTap() { sfx('pop'); const t = rand(PROMO_LINES); bubble(t); say(null, t); }
-function bubble(t) { const b = $('#bubble'); b.textContent = t; b.hidden = false; clearTimeout(bubble.t); bubble.t = setTimeout(() => b.hidden = true, 4000); }
+// walking: a tapped label walks you there, then the door opens (with a safety timeout so it never gets stuck)
+function walkToZone(id) { sfx('tap'); if (!islandApi?.goZone) return openZone(id); if (islandApi.near?.() === id) return enterZone(id); zonePending = id; islandApi.goZone(id); const z = zoneById(id); bubble(`To ${z.name}! ${z.emoji}`);
+  clearTimeout(walkToZone.t); walkToZone.t = setTimeout(() => { if (zonePending === id && cur === 'home') enterZone(id); }, 4500); }
+function enterZone(id) { if (cur !== 'home') { zonePending = null; return; } if ($('#modals').children.length) { if (zonePending === id) { clearTimeout(walkToZone.t); walkToZone.t = setTimeout(() => enterZone(id), 600); } return; } zonePending = null; clearTimeout(walkToZone.t); islandApi?.hop?.(); openZone(id); }
+function setPad() { let x = padVec.x, z = padVec.z; if (keys.has('l')) x -= 1; if (keys.has('r')) x += 1; if (keys.has('u')) z -= 1; if (keys.has('d')) z += 1; if (x || z) zonePending = null; islandApi?.setInput?.(x, z); }
+function initPad() { const pad = $('#dpad'); let pid = null;
+  const upd = e => { const r = pad.getBoundingClientRect(); let dx = e.clientX - (r.left + r.width / 2), dz = e.clientY - (r.top + r.height / 2); const d = Math.hypot(dx, dz); const dead = r.width * 0.12;
+    if (d < dead) { padVec = { x: 0, z: 0 }; } else { padVec = { x: dx / d, z: dz / d }; } pad.style.setProperty('--kx', (d < dead ? 0 : dx / d * Math.min(1, d / (r.width / 2)) * 22) + 'px'); pad.style.setProperty('--kz', (d < dead ? 0 : dz / d * Math.min(1, d / (r.width / 2)) * 22) + 'px'); setPad(); };
+  pad.addEventListener('pointerdown', e => { e.preventDefault(); pid = e.pointerId; try { pad.setPointerCapture(pid); } catch {} pad.classList.add('on'); upd(e); });
+  pad.addEventListener('pointermove', e => { if (e.pointerId === pid) upd(e); });
+  const end = e => { if (e.pointerId !== pid) return; pid = null; padVec = { x: 0, z: 0 }; pad.classList.remove('on'); pad.style.setProperty('--kx', '0px'); pad.style.setProperty('--kz', '0px'); setPad(); };
+  pad.addEventListener('pointerup', end); pad.addEventListener('pointercancel', end);
+  const map = { ArrowUp: 'u', KeyW: 'u', ArrowDown: 'd', KeyS: 'd', ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r' };
+  addEventListener('keydown', e => { if (cur !== 'home' || $('#modals').children.length || /INPUT|TEXTAREA/.test(document.activeElement?.tagName)) return; const k = map[e.code]; if (k) { e.preventDefault(); keys.add(k); setPad(); }
+    else if ((e.code === 'Enter' || e.code === 'Space') && islandApi?.near?.() && document.activeElement === document.body) { e.preventDefault(); enterZone(islandApi.near()); } });
+  addEventListener('keyup', e => { const k = map[e.code]; if (k) { keys.delete(k); setPad(); } });
+  addEventListener('blur', () => { keys.clear(); padVec = { x: 0, z: 0 }; setPad(); });
+  $('#enterbtn').onclick = () => { const id = $('#enterbtn').dataset.zone; if (id) enterZone(id); }; }
+function placeLabels() { if (!islandApi || cur !== 'home') return; const w = innerWidth; const ls = islandApi.labels(); const k = islandApi.kidScreen?.(); for (const l of ls) { const el = $(`.zlabel[data-zone="${l.id}"]`); if (el) { const x = Math.max(46, Math.min(w - 46, l.x)), y = Math.max(176, Math.min(innerHeight - 250, l.y)); el.style.transform = `translate(${x}px, ${y}px) translate(-50%,-100%)`; el.classList.toggle('far', !!l.behind || (k && Math.abs(x - k.x) < 70 && y > k.y - 40 && y - 56 < k.y + 40)); el.classList.toggle('near', islandApi.near?.() === l.id); } }
+  const b = $('#bubble'); if (!b.hidden && islandApi.promoScreen) { const p = islandApi.promoScreen(); const bw = b.offsetWidth || 200; const x = Math.max(bw / 2 + 8, Math.min(w - bw / 2 - 8, p.x)), y = Math.max(140, Math.min(innerHeight - 200, p.y)); b.style.transform = `translate(${x}px, ${y}px) translate(-50%,-100%)`; b.style.setProperty('--tx', Math.max(-bw / 2 + 20, Math.min(bw / 2 - 20, p.x - x)) + 'px'); } }
+const PROMO_LINES = ['Which glowing door should we try first?', 'Mistakes are how brains grow. Want to try something new?', 'Did you know practising out loud makes you braver? Want to test it?', 'I love a good story. Got one for me?', 'Can you walk us to the place with the most stars left to win?', 'What do you think is inside the brick library?'];
+function promoTap() { sfx('pop'); islandApi?.wave?.(); const t = rand(PROMO_LINES); bubble(t); say(null, t); }
+function bubble(t) { const b = $('#bubble'); b.textContent = t; b.hidden = false; b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); clearTimeout(bubble.t); bubble.t = setTimeout(() => b.hidden = true, 4500); placeLabels(); }
 
 // ---------- zone sheet ----------
 function openZone(id) { const z = zoneById(id); sfx('tap'); const zs = S.zones[id]; const d = today();
@@ -215,16 +238,41 @@ function openShop() { sfx('tap'); const body = h('div', {}); const preview = h('
   const item = i => { const owned = i.cost === 0 || S.owned.includes(i.id); const on = isOn(i);
     return h('button', { class: 'shopitem' + (on ? ' on' : '') + (owned ? ' owned' : ''), onclick: () => {
       if (!owned) { if (S.sparks < i.cost) { sfx('soft'); toast(`Need ${i.cost - S.sparks} more ✨. Play a game to earn!`); return; } S.sparks -= i.cost; S.owned.push(i.id); sfx('coin'); toast(`${i.e} ${i.n} unlocked!`); }
-      if (i.slot === 'color') S.avatar.color = i.c; else S.avatar[i.slot] = on ? undefined : i.id; save(); refreshHUD(); islandApi?.setAvatar?.(S.avatar); render(); sfx('pop'); } },
+      if (i.slot === 'color') S.avatar.color = i.c; else S.avatar[i.slot] = on ? undefined : i.id; save(); refreshHUD(); islandApi?.setPromo?.(S.avatar); profileApi?.setPromo?.(S.avatar); render(); sfx('pop'); } },
       h('span', { class: 'se' }, i.e), h('small', {}, i.n), h('span', { class: 'price' }, on ? 'Wearing' : owned ? 'Wear' : `${i.cost}✨`)); };
-  render(); modal(h('div', {}, h('h2', {}, '🎒 Promo\'s wardrobe'), h('p', { class: 'muted small' }, 'Spend sparks you earn by learning. No real money, ever.'), body), { cls: 'sheet', onClose: () => { if (cur === 'home') islandApi?.setAvatar?.(S.avatar); } }); }
+  render(); modal(h('div', {}, h('h2', {}, '🎒 Promo\'s wardrobe'), h('p', { class: 'muted small' }, 'Spend sparks you earn by learning. No real money, ever.'), body), { cls: 'sheet', onClose: () => { if (cur === 'home') islandApi?.setPromo?.(S.avatar); if (cur === 'profile') profileApi?.setPromo?.(S.avatar); } }); }
 
 // ---------- me / trophies ----------
-function openMe() { sfx('tap'); const L = levelOf(S.xp);
-  modal(h('div', {}, h('h2', {}, '🏆 ' + S.nick), h('p', { class: 'muted' }, `Level ${L.l} ${L.name} · ${S.xp} XP · best streak ${S.streak.best} 🔥`),
-    h('h3', { class: 'sect' }, 'Skills'), h('div', { class: 'skills' }, ZONES.map(z => { const zs = S.zones[z.id]; const pct = Math.min(100, (zs.plays * 15 + zs.lessons * 10 + zs.practice * 10 + zs.missions.reduce((a, b) => a + b, 0) * 15));
-      return h('div', { class: 'skill' }, h('span', {}, z.emoji), h('div', {}, h('b', {}, z.skill), h('div', { class: 'bar' }, h('i', { style: `width:${pct}%;background:${z.color}` }))), h('small', {}, '★'.repeat(zs.stars) + '☆'.repeat(3 - zs.stars))); })),
-    h('h3', { class: 'sect' }, 'Badges'), h('div', { class: 'badges' }, BADGES.map(b => h('div', { class: 'badge' + (S.badges.includes(b.id) ? ' on' : '') }, h('span', {}, S.badges.includes(b.id) ? b.e : '🔒'), h('small', {}, b.n))))), { cls: 'sheet' }); }
+const skillRows = () => h('div', { class: 'skills' }, ZONES.map(z => { const zs = S.zones[z.id]; const pct = Math.min(100, (zs.plays * 15 + zs.lessons * 10 + zs.practice * 10 + zs.missions.reduce((a, b) => a + b, 0) * 15));
+  return h('div', { class: 'skill' }, h('span', {}, z.emoji), h('div', {}, h('b', {}, z.skill), h('div', { class: 'bar' }, h('i', { style: `width:${pct}%;background:${z.color}` }))), h('small', {}, '★'.repeat(zs.stars) + '☆'.repeat(3 - zs.stars))); }));
+const LOOK_NAMES = { skin: 'Skin', hairStyle: 'Hair', hairColor: 'Hair colour', shirt: 'Top', pants: 'Bottoms', extra: 'Extras' };
+const EXTRA_E = { none: '🚫', glasses: '👓', cap: '🧢', phones: '🎧', bow: '🎀' }; const HAIR_E = { short: '💇', long: '👩', spiky: '⚡', puff: '☁️', pony: '🎀', bun: '🍩' };
+function lookPicker(keysList, onChange) { const box = h('div', { class: 'look' });
+  for (const k of keysList) { const row = h('div', { class: 'swrow' }); box.append(h('h4', { class: 'swname' }, LOOK_NAMES[k]), row);
+    KID_OPTS[k].forEach(o => { const [v, label] = Array.isArray(o) ? o : [o, o]; const isCol = !Array.isArray(o);
+      row.append(h('button', { class: 'sw' + (isCol ? ' col' : ' txt') + (S.kid[k] === v ? ' on' : ''), 'data-k': k, 'data-v': v, 'aria-label': `${LOOK_NAMES[k]} ${label}`, style: isCol ? `--c:${v}` : '',
+        onclick: e => { S.kid[k] = v; save(); sfx('pop'); row.querySelectorAll('.sw').forEach(b => b.classList.toggle('on', b === e.currentTarget)); onChange?.(); } }, isCol ? '' : h('span', {}, (k === 'extra' ? EXTRA_E[v] : HAIR_E[v]) || '', h('small', {}, label)))); }); }
+  return box; }
+let profileApi = null, profileTab = 'me';
+function openMe() { sfx('tap'); stopSay(); show('profile'); renderProfile(); }
+function renderProfile() { const root = $('#profile'); root.innerHTML = ''; const L = levelOf(S.xp);
+  const st = h('div', { class: 'prof-stage' }); const body = h('div', { class: 'prof-body' });
+  const tabs = [['me', '🏆', 'Me'], ['look', '🧑', 'My look'], ['promo', '🔥', 'Promo'], ['stories', '📖', 'Stories']];
+  root.append(h('div', { class: 'prof-top' }, h('button', { class: 'iconbtn', id: 'prof-back', 'aria-label': 'Back to island', onclick: () => { sfx('tap'); goHome(); } }, '✕'), h('img', { class: 'prof-av', id: 'prof-av', src: kidPortrait(S.kid, 96), alt: 'My avatar' }), h('div', { class: 'prof-id' }, h('b', { id: 'prof-nick' }, S.nick), h('small', {}, `Level ${L.l} · ${L.name}`)), h('span', { class: 'chip sp' }, `${S.sparks} ✨`)),
+    st, h('div', { class: 'tabs', role: 'tablist' }, tabs.map(([id, e, n]) => h('button', { class: 'tab' + (profileTab === id ? ' on' : ''), 'data-tab': id, role: 'tab', onclick: () => { profileTab = id; sfx('tap'); renderProfile(); } }, h('span', {}, e), n))), body);
+  profileApi = stage.mount(st, 'avatar', { kid: S.kid, avatar: S.avatar, bg: '#bfe6ff' });
+  if (profileTab === 'me') { const best = S.streak.best || 0;
+    body.append(h('div', { class: 'statgrid' }, [['⭐', S.xp, 'XP'], ['🔥', S.streak.count, 'day streak'], ['🏅', S.badges.length, 'badges'], ['📖', S.stories.length, 'stories']].map(([e, v, n]) => h('div', { class: 'stat' }, h('span', {}, e), h('b', {}, v), h('small', {}, n)))),
+      h('div', { class: 'bar big' }, h('i', { style: `width:${L.cur / L.need * 100}%` })), h('p', { class: 'muted small center' }, `${L.cur}/${L.need} XP to level ${L.l + 1} · best streak ${best} 🔥`),
+      h('div', { class: 'nick' }, h('span', { class: 'muted small' }, 'Hero name:'), h('b', {}, S.nick), h('button', { class: 'iconbtn', 'aria-label': 'New hero name', onclick: () => { S.nick = rand(NICK_A) + ' ' + rand(NICK_B); save(); sfx('tap'); refreshHUD(); renderProfile(); } }, '🔀')),
+      h('h3', { class: 'sect' }, 'Skills'), skillRows(),
+      h('h3', { class: 'sect' }, 'Badges'), h('div', { class: 'badges' }, BADGES.map(b => h('div', { class: 'badge' + (S.badges.includes(b.id) ? ' on' : '') }, h('span', {}, S.badges.includes(b.id) ? b.e : '🔒'), h('small', {}, b.n))))); }
+  else if (profileTab === 'look') { body.append(h('p', { class: 'muted small center' }, 'Make your blocky hero! Tap to change.'), lookPicker(['skin', 'hairStyle', 'hairColor', 'shirt', 'pants', 'extra'], () => { profileApi?.setKid?.(S.kid); refreshHUD(); const pa = $('#prof-av'); if (pa) pa.src = kidPortrait(S.kid, 96); })); }
+  else if (profileTab === 'promo') { body.append(h('p', { class: 'center lead' }, 'Promo is your learning buddy. Dress Promo up with sparks you earn!'), h('button', { class: 'btn primary', id: 'prof-wardrobe', onclick: openShop }, '🎒 Open Promo\'s wardrobe'),
+      h('p', { class: 'muted small center' }, `Wearing: ${[S.avatar.hat, S.avatar.eyes, S.avatar.pet].filter(Boolean).map(id => SHOP.find(i => i.id === id)?.n).filter(Boolean).join(', ') || 'just the classic flame'}`)); }
+  else { const list = [...S.stories].reverse();
+    body.append(list.length ? h('div', { class: 'stories' }, list.map(s => h('div', { class: 'story-card' }, h('div', { class: 'sc-cards' }, s.cards.map(c => h('span', { class: 'chip' }, c))), h('p', {}, `"${s.hook}"`), h('small', { class: 'muted' }, new Date(s.t).toLocaleDateString())))) :
+      h('div', { class: 'center empty' }, h('div', { class: 'big-emoji' }, '📖'), h('p', {}, 'No stories yet. Play Story Spark to glue your first one!'), h('button', { class: 'btn primary', onclick: () => { goHome(); setTimeout(() => walkToZone('story'), 300); } }, 'Go to Story Stage'))); } }
 
 // ---------- parent gate (grown-up password) ----------
 let gateFails = 0, gateLockUntil = 0;
@@ -304,20 +352,22 @@ function onboard() { show('onboard'); const root = $('#onboard'); let step = 0; 
     if (step === 0) { card.append(h('h1', {}, 'Hi! I\'m Promo 🔥'), h('p', { class: 'lead' }, 'Let\'s learn by playing: stories, speaking, words, feelings, money and focus!'), h('button', { class: 'btn primary big', id: 'ob-next', onclick: () => { sfx('tap'); say('welcome'); step++; render(); } }, 'Let\'s go! ➜')); }
     else if (step === 1) { card.append(h('h2', {}, 'Pick my colour!'), h('div', { class: 'row wrap' }, colors.map(([c, e]) => h('button', { class: 'colorbtn' + (S.avatar.color === c ? ' on' : ''), style: `--c:${c}`, 'aria-label': 'colour ' + e, onclick: () => { S.avatar.color = c; sfx('pop'); stage.mount(st, 'promo', { avatar: S.avatar }); render(); } }, e))),
       h('h2', {}, 'Your secret hero name'), h('div', { class: 'nick' }, h('b', { id: 'ob-nick' }, S.nick), h('button', { class: 'iconbtn', 'aria-label': 'New name', onclick: () => { S.nick = rand(NICK_A) + ' ' + rand(NICK_B); sfx('tap'); render(); } }, '🔀')),
-      h('p', { class: 'muted small' }, 'No real names needed!'), h('button', { class: 'btn primary big', id: 'ob-next', onclick: () => { step++; render(); } }, 'Next ➜')); }
+      h('p', { class: 'muted small' }, 'No real names needed!'), h('button', { class: 'btn primary big', id: 'ob-next', onclick: () => { step++; api = stage.mount(st, 'avatar', { kid: S.kid, avatar: S.avatar, bg: '#ffe9a8' }); render(); } }, 'Next ➜')); }
+    else if (step === 2) { card.append(h('h2', {}, 'Now make YOU! 🧑'), h('p', { class: 'muted small' }, 'Your blocky hero walks the island with Promo.'), lookPicker(['skin', 'hairStyle', 'hairColor', 'shirt'], () => api?.setKid?.(S.kid)),
+      h('button', { class: 'btn primary big', id: 'ob-next', onclick: () => { sfx('tap'); api?.cheer?.(); step++; render(); } }, 'Looking good! ➜')); }
     else { card.append(h('h2', {}, '👨‍👩‍👧 Grown-up step'), h('p', {}, 'Choose today\'s play time. Promo will gently stop when it\'s up.'), h('div', { class: 'row wrap' }, [15, 30, 45, 60].map(m => h('button', { class: 'btn ' + (S.settings.limit === m ? 'primary' : 'ghost'), 'data-limit': m, onclick: () => parentGate(() => { S.settings.limit = m; save(); render(); toast(`Daily time: ${m} min`); }) }, `${m} min`))),
-      h('p', { class: 'muted small' }, 'Default is 30 minutes. You can change it later in the 🔐 Grown-ups area.'), h('button', { class: 'btn primary big', id: 'ob-done', onclick: () => { const go = () => { S.onboarded = true; save(); sfx('win'); confetti(); goHome(); setTimeout(() => bubble('Tap a glowing place to start!'), 600); }; if (S.settings.pw) go(); else parentGate(go); } }, 'Start playing! 🎉')); } };
+      h('p', { class: 'muted small' }, 'Default is 30 minutes. You can change it later in the 🔐 Grown-ups area.'), h('button', { class: 'btn primary big', id: 'ob-done', onclick: () => { const go = () => { S.onboarded = true; save(); sfx('win'); confetti(); goHome(); setTimeout(() => bubble('Hi! Walk with the pad, or tap a glowing place. Where shall we go first?'), 600); }; if (S.settings.pw) go(); else parentGate(go); } }, 'Start playing! 🎉')); } };
   render(); }
 
 // ---------- boot ----------
 function boot() { stage = new Stage(); ensureQuests();
-  $('#nav-quests').onclick = openQuests; $('#nav-shop').onclick = openShop; $('#nav-me').onclick = openMe; $('#nav-parent').onclick = openParent; $('#nav-home').onclick = () => { sfx('tap'); bubble(rand(PROMO_LINES)); };
-  $('#spinL').onclick = () => islandApi?.spin(-1); $('#spinR').onclick = () => islandApi?.spin(1);
+  $('#nav-quests').onclick = openQuests; $('#nav-shop').onclick = openShop; $('#nav-me').onclick = openMe; $('#nav-parent').onclick = openParent; $('#nav-home').onclick = () => { sfx('tap'); if (cur !== 'home') goHome(); else promoTap(); };
+  initPad();
   $('#hud-avatar').onclick = openMe;
   setInterval(tick, 1000); refreshHUD(); refreshTimer();
   if (!S.onboarded) onboard(); else if (remaining() <= 0 || inBedtime()) lock(inBedtime() ? 'bed' : 'time'); else goHome();
   if ('serviceWorker' in navigator && !TEST) { const had = !!navigator.serviceWorker.controller; let reloaded = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !reloaded) { reloaded = true; save(); location.reload(); } }); navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {}); }
   document.addEventListener('visibilitychange', () => { if (document.hidden) { save(); stopSay(); } });
-  if (TEST) window.__pp = { S: () => S, addSec: n => { today().sec += n; save(); }, lock, goHome, openZone, startGame: id => startGame(zoneById(id)), startLesson: id => startLesson(zoneById(id)), startPractice: id => startPractice(zoneById(id)), remaining, setStreak: (c, last) => { S.streak.count = c; S.streak.last = last; save(); } };
+  if (TEST) window.__pp = { S: () => S, addSec: n => { today().sec += n; save(); }, lock, goHome, openZone, startGame: id => startGame(zoneById(id)), startLesson: id => startLesson(zoneById(id)), startPractice: id => startPractice(zoneById(id)), remaining, island: () => islandApi, openMe, walkToZone, setStreak: (c, last) => { S.streak.count = c; S.streak.last = last; save(); } };
 }
 boot();

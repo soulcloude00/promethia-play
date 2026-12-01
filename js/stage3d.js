@@ -61,7 +61,7 @@ export class Stage {
     this.ok = true;
     try { this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'low-power' }); }
     catch (e) { this.ok = false; return; }
-    const r = this.renderer; r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); r.outputColorSpace = THREE.SRGBColorSpace;
+    const r = this.renderer; r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75)); r.outputColorSpace = THREE.SRGBColorSpace;
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
     this.canvas = r.domElement; this.canvas.className = 'stage-canvas';
     this.ray = new THREE.Raycaster(); this.ptr = new THREE.Vector2(); this.clock = new THREE.Clock(); this.cur = null; this.el = null;
@@ -89,7 +89,11 @@ export class Stage {
   loop() { requestAnimationFrame(this.loop); const dt = Math.min(this.clock.getDelta(), 0.05); if (!this.cur || this.hidden) return; this.t = (this.t || 0) + dt;
     this.cur.update?.(dt, this.t); this.renderer.render(this.cur.scene, this.cur.camera); }
 }
-function disposeTree(o) { o.traverse(n => { n.geometry?.dispose?.(); const m = n.material; if (m) (Array.isArray(m) ? m : [m]).forEach(mm => { mm.map?.dispose?.(); mm.dispose?.(); }); }); }
+function disposeTree(o) { o.traverse(n => { if (!n.geometry?.userData?.shared) n.geometry?.dispose?.(); const m = n.material; if (m) (Array.isArray(m) ? m : [m]).forEach(mm => { if (mm.userData?.shared) return; mm.map?.dispose?.(); mm.dispose?.(); }); }); }
+let promoFactory = null; export function setPromoFactory(fn) { promoFactory = fn; }
+export function registerBuilder(name, fn) { BUILDERS[name] = fn; }
+const promoOf = av => promoFactory ? promoFactory(av) : makePromo(av);
+export { disposeTree };
 
 function baseScene(sky = ['#7fd3ff', '#bfe9ff', '#fff3d6']) {
   const scene = new THREE.Scene(); scene.background = skyTex(...sky);
@@ -176,7 +180,7 @@ const BUILDERS = {
     M(new THREE.ConeGeometry(0.18, 0.25, 12), skin, 0, -0.5, 0, bal).rotation.x = Math.PI;
     const basket = M(new THREE.CylinderGeometry(0.35, 0.28, 0.4, 12), '#a0652e', 0, -1.4, 0, bal);
     for (const sx of [-0.25, 0.25]) M(new THREE.CylinderGeometry(0.015, 0.015, 0.9, 4), '#5b3a1a', sx, -0.95, 0, bal);
-    const mini = makePromo(opts.avatar || {}); mini.scale.setScalar(0.18); mini.position.set(0, -1.35, 0); bal.add(mini);
+    const mini = promoOf(opts.avatar || {}); mini.scale.setScalar(0.3); mini.position.set(0, -1.35, 0); bal.add(mini);
     // zone band
     const band = M(new THREE.PlaneGeometry(0.25, 1), new THREE.MeshBasicMaterial({ color: '#18a34a', transparent: true, opacity: 0.35 }), 2.3, 0, 0, scene);
     const meterBg = M(new THREE.PlaneGeometry(0.25, 6), new THREE.MeshBasicMaterial({ color: '#1a2a4f', transparent: true, opacity: 0.25 }), 2.3, 0.3, -0.01, scene);

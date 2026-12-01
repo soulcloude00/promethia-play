@@ -1,5 +1,6 @@
 // Promethia Play: six mini-games. Promo hints are questions, never the answer.
 import { STORY, VOICE, WORDS, FEELINGS, MARKET } from './data.js';
+import { draggable } from './dnd.js';
 const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const starsFrom = (good, total) => good / total >= 0.85 ? 3 : good / total >= 0.6 ? 2 : 1;
@@ -15,32 +16,50 @@ async function openMic() {
 }
 
 // =============== 1. STORY SPARK ===============
+const SLOT_HINTS = ['Spot 1 is where a story begins. Does this piece tell us who and where?', 'Spot 2 is when trouble starts. Is something going wrong in this piece?',
+  'Spot 3 is the hero trying hard. Does this piece show them trying?', 'Spot 4 is the very end. Does this piece sound like the last page of a book?'];
+const short = (t, n = 7) => { const w = t.split(' '); return w.length > n ? w.slice(0, n).join(' ') + '…' : t; };
+function sparkle(el, n = 10) { const r = el.getBoundingClientRect(); for (let i = 0; i < n; i++) { const s = document.createElement('i'); s.className = 'glue-spark'; s.style.left = (r.left + r.width / 2) + 'px'; s.style.top = (r.top + r.height / 2) + 'px';
+  const a = Math.random() * Math.PI * 2, d = 30 + Math.random() * 40; s.style.setProperty('--dx', Math.cos(a) * d + 'px'); s.style.setProperty('--dy', Math.sin(a) * d + 'px'); s.style.background = ['#ffd23f', '#f26b21', '#18a34a', '#4fc3ff', '#ff4f8b'][i % 5]; document.body.append(s); setTimeout(() => s.remove(), 650); } }
 function storySpark(c) {
-  const { h, panel } = c; let step = 0, mistakes = 0; const picks = [null, null, null]; let swapped = false;
+  const { h, panel } = c; let step = 0, mistakes = 0; const picks = [null, null, null]; let swapped = false, gluedOnce = false; const cleanup = [];
   const decks = [STORY.hero, STORY.place, STORY.problem]; const names = ['Who', 'Where', 'Uh-oh!']; const colors = ['#18a34a', '#0ea5e9', '#f26b21'];
   const api = c.mount('cards', { onPick: i => draw(i) }); c.say('g_story');
   const fill = t => t.replace('{h}', picks[0][1]).replace('{p}', picks[1][1]).replace('{x}', picks[2][1]);
   function draw(i) { if (step !== 0 || picks[i]) return; picks[i] = pick(decks[i]); api?.flip(i, picks[i][0], picks[i][1], colors[i]); c.sfx('pop'); renderDraw(); }
   function renderDraw() { c.dots(4, 0); const n = picks.filter(Boolean).length;
-    c.promo(n < 3 ? 'Tap the 3 magic cards to draw your story parts!' : 'Ooh, what a mix! Want to swap one card, or build your story?');
+    c.promo(n < 3 ? 'Tap the 3 magic cards to draw your story pieces!' : 'Click! Your 3 pieces are glued together. Swap one, or build your story?');
     c.hint(() => c.promo('What kind of story would YOU want to hear? Any mix can work. Weird is fun!'));
-    panel.innerHTML = ''; const row = h('div', { class: 'opts three' });
-    picks.forEach((p, i) => row.append(h('button', { class: 'opt card-btn' + (p ? ' right' : ''), 'data-card': i, onclick: () => { if (!p) draw(i); else if (!swapped && n === 3) { swapped = true; picks[i] = pick(decks[i].filter(x => x !== p)); api?.flip(i, picks[i][0], picks[i][1], colors[i]); c.sfx('pop'); renderDraw(); } } },
-      h('small', {}, names[i]), h('span', { class: 'ce' }, p ? p[0] : '❔'), h('span', {}, p ? p[1] : 'Tap to draw'))));
-    panel.append(row); if (n === 3) panel.append(h('p', { class: 'muted small center' }, swapped ? 'Swap used!' : 'Tip: tap a card once to swap it (1 swap).'), h('button', { class: 'btn primary', id: 'build', onclick: () => { step = 1; mountain(); } }, 'Build my story ➜')); }
-  function mountain() { c.dots(4, 1); const beats = STORY.beats.map((b, i) => ({ ...b, i, text: fill(b.t) })); const order = shuffle(beats); let next = 0; let hintI = 0;
-    c.promo('Put the story mountain in order: tap the part that comes first!'); c.hint(() => c.promo(STORY.hints[Math.min(next, 2)]));
-    const slots = h('div', { class: 'mountain' }, beats.map((b, i) => h('div', { class: 'mslot', 'data-slot': i, style: `--c:${b.c}` }, h('small', {}, `${i + 1}. ${b.tag}`), h('span', {}, '…'))));
-    const grid = h('div', { class: 'opts' });
-    order.forEach(b => grid.append(h('button', { class: 'opt beat', 'data-beat': b.i, style: `--c:${b.c}`, onclick: e => {
-      if (b.i === next) { c.sfx('good'); const s = slots.children[next]; s.querySelector('span').textContent = b.text; s.classList.add('filled'); e.currentTarget.remove(); next++;
-        if (next === 4) setTimeout(hooks, 700); else c.promo(['Nice! What happens next?', 'Yes! Now, how do they try to fix it?', 'Almost at the top... I mean, the end!'][next - 1]); }
-      else { c.sfx('soft'); mistakes++; e.currentTarget.classList.add('shake'); setTimeout(() => e.currentTarget?.classList.remove('shake'), 500); c.promo(STORY.hints[Math.min(next, 2)]); } } }, b.text)));
-    panel.innerHTML = ''; panel.append(slots, grid); }
-  function hooks() { c.dots(4, 2); c.promo('Last trick: pick a HOOK to open your story. Which one makes you lean in?'); c.hint(() => c.promo('If you were in the audience, which first line would make you stop and listen?'));
-    panel.innerHTML = ''; const grid = h('div', { class: 'opts' });
-    STORY.hooks.forEach(k => grid.append(h('button', { class: 'opt', 'data-hook': k.type, onclick: () => { c.sfx('good'); tell(k); } }, h('b', {}, `${k.e} ${k.type}`), h('br'), `"${k.t}"`))); panel.append(grid); }
-  function tell(k) { c.dots(4, 3); const story = [k.t, ...STORY.beats.map(b => fill(b.t))];
+    panel.innerHTML = ''; const strip = h('div', { class: 'piece-strip' + (n === 3 ? ' glued' : '') });
+    picks.forEach((p, i) => strip.append(h('button', { class: 'piece' + (p ? ' drawn' : ''), 'data-card': i, style: `--c:${colors[i]}`, onclick: () => { if (!p) draw(i); else if (!swapped && n === 3) { swapped = true; picks[i] = pick(decks[i].filter(x => x !== p)); api?.flip(i, picks[i][0], picks[i][1], colors[i]); c.sfx('pop'); renderDraw(); } } },
+      h('small', {}, names[i]), h('span', { class: 'ce' }, p ? p[0] : '❔'), h('span', { class: 'pt' }, p ? p[1] : 'Tap to draw'))));
+    panel.append(strip);
+    if (n === 3) { if (!gluedOnce) { gluedOnce = true; c.sfx('good'); setTimeout(() => sparkle(strip, 16), 120); }
+      panel.append(h('p', { class: 'muted small center' }, swapped ? 'Swap used!' : 'Tip: tap a piece once to swap it (1 swap).'), h('button', { class: 'btn primary', id: 'build', onclick: () => { step = 1; mountain(); } }, 'Glue it into a story ➜')); } }
+  function mountain() { c.dots(4, 1); c.stage3d.classList.add('short'); const beats = STORY.beats.map((b, i) => ({ ...b, i, text: fill(b.t) })); let placed = 0, selected = null; const icons = ['🌱', '⚡', '🔁', '🏁'];
+    c.promo('Drag each piece onto the story mountain. Which part comes first?'); c.hint(() => { const free = [...board.querySelectorAll('.mslot:not(.filled)')][0]; c.promo(free ? SLOT_HINTS[+free.dataset.slot] : 'Look at your mountain!'); });
+    const board = h('div', { class: 'mtn' }, h('div', { class: 'mtn-bg', 'aria-hidden': 'true' }), h('div', { class: 'mtn-climber', 'aria-hidden': 'true' }, '🔥'),
+      ...beats.map((b, i) => h('div', { class: 'mslot s' + i, 'data-slot': i, style: `--c:${b.c}`, role: 'button', 'aria-label': `Spot ${i + 1}: ${b.tag}`, onclick: e => { if (selected) tryDrop(e.currentTarget, selected); } },
+        h('b', { class: 'mnum' }, i + 1), h('small', {}, `${icons[i]} ${b.tag}`), h('span', { class: 'mtext' }, ''))));
+    const tray = h('div', { class: 'tray' });
+    const clearSel = () => { selected?.classList.remove('selected'); selected = null; board.classList.remove('choosing'); };
+    function select(el) { if (selected === el) { clearSel(); return; } clearSel(); selected = el; el.classList.add('selected'); board.classList.add('choosing'); c.sfx('tap'); c.promo('Now tap the spot on the mountain where it belongs.'); }
+    function tryDrop(slot, el) { if (slot.classList.contains('filled')) return false; const si = +slot.dataset.slot, bi = +el.dataset.beat; const b = beats[bi];
+      if (si === bi) { slot.classList.add('filled', 'glued'); slot.querySelector('.mtext').textContent = short(b.text); clearSel(); el.remove(); c.sfx('good'); sparkle(slot); placed++;
+        board.style.setProperty('--climb', placed); if (placed === 4) setTimeout(done, 700); else c.promo(['Glued! 🧩 What happens next?', 'Click! Now, how does the hero try to fix it?', 'One piece left. Where does the story end?'][placed - 1]); return true; }
+      mistakes++; c.sfx('soft'); slot.classList.add('nope'); setTimeout(() => slot.classList.remove('nope'), 450); el.classList.add('shake'); setTimeout(() => el.classList.remove('shake'), 450); clearSel(); c.promo(SLOT_HINTS[si]); return false; }
+    shuffle(beats).forEach(b => { const el = h('button', { class: 'beat-piece', 'data-beat': b.i, style: `--c:${b.c}`, onclick: () => select(el) }, b.text);
+      draggable(el, { targets: () => [...board.querySelectorAll('.mslot:not(.filled)')], drop: t => tryDrop(t, el), onStart: () => { clearSel(); board.classList.add('choosing'); }, onEnd: () => board.classList.remove('choosing') }); tray.append(el); });
+    panel.innerHTML = ''; panel.append(board, tray, h('p', { class: 'muted small center dnd-help' }, '✋ Drag a piece onto a spot, or tap a piece then tap a spot.'));
+    function done() { board.classList.add('complete'); c.sfx('win'); sparkle(board, 22); c.promo('Your story mountain is glued together! 🏔️'); setTimeout(hooks, 1300); } }
+  function hooks() { c.dots(4, 2); c.promo('Last trick: drag a HOOK to the very start. Which one makes you lean in?'); c.hint(() => c.promo('If you were in the audience, which first line would make you stop and listen?'));
+    const slot = h('div', { class: 'hook-slot', 'data-drop': 'hook' }, '✨ Your opening line goes here');
+    const preview = h('div', { class: 'storybox mini' }, STORY.beats.map(b => h('p', {}, fill(b.t))));
+    const grid = h('div', { class: 'opts' }); let chosen = false; const choose = k => { if (chosen) return true; chosen = true; slot.textContent = `"${k.t}"`; slot.classList.add('glued'); c.sfx('good'); sparkle(slot); setTimeout(() => tell(k), 900); return true; };
+    STORY.hooks.forEach(k => { const el = h('button', { class: 'opt hook-piece', 'data-hook': k.type, onclick: () => choose(k) }, h('b', {}, `${k.e} ${k.type}`), h('br'), `"${k.t}"`); draggable(el, { targets: () => [slot], drop: () => choose(k) }); grid.append(el); });
+    panel.innerHTML = ''; panel.append(slot, preview, grid); }
+  function tell(k) { c.dots(4, 3); c.stage3d.classList.remove('short'); const story = [k.t, ...STORY.beats.map(b => fill(b.t))];
+    const S = c.state(); S.stories = [...(S.stories || []), { t: Date.now(), cards: picks.map(p => p[0] + ' ' + p[1]), hook: k.t, end: fill(STORY.beats[1].t) }].slice(-12); c.save();
     c.promo('Now tell it OUT LOUD to someone at home, or to a mirror. Add your own twists!'); c.hint(() => c.promo('Where could you add a pause, or a funny voice for your hero?'));
     panel.innerHTML = ''; const timer = h('div', { class: 'tellring', style: '--p:0' }, h('b', {}, '45'), h('small', {}, 'sec'));
     let t = 45, iv = setInterval(() => { t--; timer.querySelector('b').textContent = t; timer.style.setProperty('--p', (45 - t) / 45); if (t <= 0) { clearInterval(iv); } }, 1000); cleanup.push(() => clearInterval(iv));
@@ -49,8 +68,15 @@ function storySpark(c) {
       h('div', { class: 'row' }, ['😬', '🙂', '🤩'].map(e => h('button', { class: 'btn ghost emo', onclick: () => { clearInterval(iv); finish(e); } }, e))),
       h('button', { class: 'btn primary', id: 'told', onclick: () => { clearInterval(iv); finish('🙂'); } }, 'I told it! 🎉')); }
   function finish(feel) { c.done(mistakes === 0 ? 3 : mistakes <= 2 ? 2 : 1, { learned: 'A story climbs a mountain: start, problem, try, ending. And a hook pulls people in!', title: feel === '😬' ? 'Brave! Nerves mean you care.' : undefined }); }
-  const cleanup = []; renderDraw(); return () => cleanup.forEach(f => f());
+  renderDraw(); return () => { cleanup.forEach(f => f()); c.stage3d.classList.remove('short'); document.querySelectorAll('.dnd-ghost').forEach(g => g.remove()); };
 }
+
+// shared: answer chips you can tap OR drag onto a target
+function choiceChips(c, { opts, ans, target, onRight, onWrong, cls = 'opt', gcls = '', ghostScale }) { const grid = c.h('div', { class: 'opts chips ' + gcls }); let miss = false;
+  const choose = (k, el) => { if (el.disabled) return false; if (k === ans) { el.classList.add('right'); grid.querySelectorAll('button').forEach(b => b.disabled = true); target.classList.add('glued'); c.sfx('good'); sparkle(target, 8); onRight(k, miss, el); return true; }
+    miss = true; el.classList.add('wrong'); el.disabled = true; target.classList.add('nope'); setTimeout(() => target.classList.remove('nope'), 450); c.sfx('soft'); onWrong(k, el); return false; };
+  shuffle(opts.map((o, k) => k)).forEach(k => { const el = c.h('button', { class: cls, 'data-ok': c.test && k === ans ? '1' : null, onclick: () => choose(k, el) }, opts[k]); draggable(el, { targets: () => [target], drop: () => choose(k, el), ghostScale }); grid.append(el); });
+  return grid; }
 
 // =============== 2. VOICE GYM ===============
 function voiceGym(c) {
@@ -98,30 +124,32 @@ function voiceGym(c) {
 
 // =============== 3. WORD QUEST ===============
 function wordQuest(c) {
-  const { h, panel } = c; const api = c.mount('gems'); const qs = shuffle(WORDS).slice(0, 8); let i = 0, first = 0, combo = 0; c.say('g_words'); c.dots(qs.length, 0);
-  function render() { const q = qs[i]; let miss = false; c.dots(qs.length, i); const lab = { swap: '💪 Power-up the word', part: '🧩 Word parts', clue: '🔍 Clue hunter' }[q.type];
-    c.promo(q.type === 'swap' ? 'Which word makes this sentence stronger?' : q.type === 'part' ? 'Snap the word parts together!' : 'Use the clues around the word!'); c.hint(() => c.promo(q.hint));
-    const sent = q.type === 'swap' ? h('p', { class: 'wsent' }, ...q.q.split(q.weak).flatMap((p, k, arr) => k < arr.length - 1 ? [p, h('mark', {}, q.weak)] : [p])) : h('p', { class: 'wsent' }, q.q);
-    const grid = h('div', { class: 'opts' }); shuffle(q.opts.map((o, k) => k)).forEach(k => grid.append(h('button', { class: 'opt', 'data-ok': c.test && k === q.a ? '1' : null, onclick: e => {
-      if (k === q.a) { c.sfx('good'); e.currentTarget.classList.add('right'); api?.add(); c.state().gems++; if (!miss) { first++; combo++; } grid.querySelectorAll('button').forEach(b => b.disabled = true);
-        if (combo >= 3) c.toast(`🔥 Combo x${combo}!`, 1200); setTimeout(() => { if (++i < qs.length) render(); else end(); }, 750); }
-      else { c.sfx('soft'); miss = true; combo = 0; e.currentTarget.classList.add('wrong'); e.currentTarget.disabled = true; api?.shake(); c.promo('Hmm! ' + q.hint); } } }, q.opts[k])));
-    panel.innerHTML = ''; panel.append(h('div', { class: 'qtag' }, lab, h('span', { class: 'chip' }, `💎 ${i}`)), sent, grid); }
+  const { h, panel } = c; c.stage3d.classList.add('mid'); const api = c.mount('gems'); const qs = shuffle(WORDS).slice(0, 8); let i = 0, first = 0, combo = 0; c.say('g_words'); c.dots(qs.length, 0);
+  function render() { const q = qs[i]; c.dots(qs.length, i); const lab = { swap: '💪 Power-up the word', part: '🧩 Word parts', clue: '🔍 Clue hunter' }[q.type];
+    c.promo(q.type === 'swap' ? 'Drag the strongest word onto the yellow word!' : q.type === 'part' ? 'Glue the parts: drag the meaning into the box!' : 'Use the clues! Drag the meaning into the box.'); c.hint(() => c.promo(q.hint));
+    let target, sent;
+    if (q.type === 'swap') { target = h('mark', { class: 'wdrop' }, q.weak); sent = h('div', { class: 'wsent' }, h('p', {}, ...q.q.split(q.weak).flatMap((p, k, arr) => k < arr.length - 1 ? [p, target] : [p])), h('small', { class: 'glue-cap' }, '🧩 Glue a stronger word onto the yellow words')); }
+    else if (q.type === 'part') { const [left] = q.q.split(' = '); const parts = left.split(' + '); target = h('span', { class: 'wdrop box' }, '🧩 glue here'); sent = h('div', { class: 'wsent parts' }, h('span', { class: 'wblock' }, parts[0]), h('b', {}, '+'), h('span', { class: 'wblock' }, parts[1]), h('b', {}, '='), target); }
+    else { target = h('span', { class: 'wdrop box' }, '🧩 glue the meaning here'); sent = h('div', { class: 'wsent' }, h('p', {}, q.q), target); }
+    const grid = choiceChips(c, { opts: q.opts, ans: q.a, target, gcls: q.opts.every(o => o.length <= 12) ? 'row3' : '', onRight: (k, miss) => { target.textContent = q.opts[k]; api?.add(); c.state().gems++; if (!miss) { first++; combo++; } if (combo >= 3) c.toast(`🔥 Combo x${combo}!`, 1200); setTimeout(() => { if (++i < qs.length) render(); else end(); }, 850); },
+      onWrong: () => { combo = 0; api?.shake(); c.promo('Hmm! ' + q.hint); } });
+    panel.innerHTML = ''; panel.append(h('div', { class: 'qtag' }, lab, h('span', { class: 'chip' }, `💎 ${i}`)), sent, h('p', { class: 'muted small center dnd-help' }, '✋ Drag a word into the slot, or just tap it.'), grid); }
   function end() { c.save(); c.done(starsFrom(first, qs.length), { learned: 'Strong words paint pictures, word parts unlock meaning, and clues reveal new words.' }); }
   render();
 }
 
 // =============== 4. FEELINGS DETECTIVE ===============
 function feelings(c) {
-  const { h, panel } = c; const api = c.mount('face'); c.say('g_feelings');
+  const { h, panel } = c; c.stage3d.classList.add('mid'); const api = c.mount('face'); c.say('g_feelings');
   const safety = shuffle(FEELINGS.filter(f => f.safety)).slice(0, 2), normal = shuffle(FEELINGS.filter(f => !f.safety)).slice(0, 3); const cases = shuffle([...normal, ...safety]);
   let i = 0, first = 0, total = 0;
   function render() { const f = cases[i]; c.dots(cases.length, i); api?.setFace(f.face); askFeel(f); }
-  function ask(f, prompt, opts, ans, hint, then, isKind) { let miss = false; total++; c.promo(prompt); c.hint(() => c.promo(hint));
-    const grid = h('div', { class: 'opts' }); shuffle(opts.map((o, k) => k)).forEach(k => grid.append(h('button', { class: 'opt' + (isKind ? ' long' : ''), 'data-ok': c.test && k === ans ? '1' : null, onclick: e => {
-      if (k === ans) { c.sfx('good'); e.currentTarget.classList.add('right'); if (!miss) first++; grid.querySelectorAll('button').forEach(b => b.disabled = true); setTimeout(then, 800); }
-      else { c.sfx('soft'); miss = true; e.currentTarget.classList.add('wrong'); e.currentTarget.disabled = true; c.promo('Look again, detective! ' + hint); } } }, opts[k])));
-    panel.innerHTML = ''; panel.append(h('div', { class: 'case' + (f.safety ? ' safety' : '') }, f.safety ? h('b', {}, '🛡️ Safety case') : h('b', {}, '🕵️ Case ' + (i + 1)), h('p', {}, f.s)), grid); }
+  function ask(f, prompt, opts, ans, hint, then, isKind) { total++; c.promo(prompt); c.hint(() => c.promo(hint));
+    const slot = h('div', { class: 'case-slot' }, isKind ? (f.safety ? '🛡️ Drop the safe choice here' : '🤝 Drop the kind choice here') : '🕵️ Drop the feeling here');
+    const card = h('div', { class: 'case' + (f.safety ? ' safety' : '') }, f.safety ? h('b', {}, '🛡️ Safety case') : h('b', {}, '🕵️ Case ' + (i + 1)), h('p', {}, f.s), slot);
+    const grid = choiceChips(c, { opts, ans, target: card, cls: 'opt' + (isKind ? ' long' : ''), gcls: isKind ? '' : 'row2', ghostScale: isKind ? 0.85 : undefined, onRight: (k, miss) => { if (!miss) first++; slot.textContent = '✅ ' + opts[k]; slot.classList.add('glued'); setTimeout(then, 900); },
+      onWrong: () => c.promo('Look again, detective! ' + hint) });
+    panel.innerHTML = ''; panel.append(card, grid); }
   function askFeel(f) { ask(f, 'Look at the clues. How might they feel?', f.opts, f.a, f.hint, () => askKind(f)); }
   function askKind(f) { if (f.face === 'sad' || f.face === 'worried') api?.setFace(f.face);
     ask(f, f.safety ? 'What is the SAFE thing to do?' : 'What would help the most?', f.kind, f.ka, f.safety ? 'Would a safe grown-up want to know about this?' : 'Which answer would make YOU feel better if it were you?', () => {
@@ -132,15 +160,17 @@ function feelings(c) {
 
 // =============== 5. MARKET DAY ===============
 function market(c) {
-  const { h, panel } = c; const api = c.mount('stall'); c.say('g_market'); let starsSum = 0;
+  const { h, panel } = c; c.stage3d.classList.add('mid'); const api = c.mount('stall'); c.say('g_market'); let starsSum = 0;
   // Round 1: needs vs wants
   function sortRound() { c.dots(3, 0); const items = shuffle(MARKET.sort).slice(0, 6); let k = 0, first = 0;
     const render = () => { const [e, n, t] = items[k]; let miss = false; c.promo(`Need or want? ${e} ${n}`); c.hint(() => c.promo('Could you live happily without it for a whole month? Then what is it?'));
       api?.setItems([e]); panel.innerHTML = '';
-      panel.append(h('div', { class: 'sortcard' }, h('span', { class: 'ce' }, e), h('b', {}, n), h('small', {}, `${k + 1} / ${items.length}`)),
-        h('div', { class: 'row bins' }, [['need', '🍞 Need'], ['want', '🎁 Want']].map(([v, l]) => h('button', { class: 'bin', 'data-bin': v, 'data-ok': c.test && v === t ? '1' : null, onclick: ev => {
-          if (v === t) { c.sfx('good'); if (!miss) first++; ev.currentTarget.classList.add('right'); setTimeout(() => { if (++k < items.length) render(); else { starsSum += starsFrom(first, items.length); picnic(); } }, 500); }
-          else { c.sfx('soft'); miss = true; ev.currentTarget.classList.add('wrong'); setTimeout(() => ev.currentTarget?.classList.remove('wrong'), 500); c.promo('Hmm, think again. Could you live without it for a month?'); } } }, l)))); };
+      let done = false; const judge = (v, bin) => { if (done) return false; if (v === t) { done = true; c.sfx('good'); if (!miss) first++; bin.classList.add('right'); sparkle(bin, 8); setTimeout(() => { if (++k < items.length) render(); else { starsSum += starsFrom(first, items.length); picnic(); } }, 550); return true; }
+        c.sfx('soft'); miss = true; bin.classList.add('wrong'); setTimeout(() => bin.classList.remove('wrong'), 500); c.promo('Hmm, think again. Could you live without it for a month?'); return false; };
+      const bins = [['need', '🍞', 'NEED', 'can\'t do without'], ['want', '🎁', 'WANT', 'nice to have']].map(([v, e, l, sub]) => h('button', { class: 'bin ' + v, 'data-bin': v, 'data-ok': c.test && v === t ? '1' : null, onclick: ev => judge(v, ev.currentTarget) }, h('span', { class: 'be' }, e), h('b', {}, l), h('small', {}, sub)));
+      const card = h('div', { class: 'sortcard', 'data-drag': 'item' }, h('span', { class: 'ce' }, e), h('b', {}, n), h('small', {}, `Item ${k + 1} of ${items.length}`));
+      draggable(card, { targets: () => bins, drop: bin => judge(bin.dataset.bin, bin), ghostScale: 0.55, lift: 95 });
+      panel.append(card, h('p', { class: 'muted small center dnd-help' }, '✋ Drag it into a basket, or tap a basket'), h('div', { class: 'row bins' }, bins)); };
     render(); }
   // Round 2: picnic budget
   function picnic() { c.dots(3, 1); const P = MARKET.picnic; const cart = new Set(); let checks = 0;
